@@ -221,3 +221,22 @@ pytest tests/test_existing_behavior.py tests/test_nexus_client.py tests/test_tra
 
 Formal LLM evaluations are not part of this assignment. Keep your traces clean:
 the next module evaluates this system from them.
+
+## My notes
+
+### Sample commands tested (offline)
+
+```powershell
+python -m support_agent ping
+python -m support_agent search "hall ticket withheld fee dues"
+python -m support_agent chat --student BIT2023CS045
+python scripts/check_traces.py
+pytest tests/test_existing_behavior.py tests/test_nexus_client.py tests/test_trace_checker.py tests/test_spec_01*.py tests/test_spec_02*.py tests/test_spec_03*.py tests/test_spec_04*.py tests/test_spec_05*.py tests/test_spec_06*.py
+ruff check .
+```
+
+### Where the agent still fails
+
+- **Keyword-based offline model:** `LLM_PROVIDER=offline` uses `OfflineLLM` keyword matching, so phrasing outside its keyword lists won't trigger tools.
+- **No semantic synonym matching by default:** `HashingEmbedder` + BM25 relies on exact tokens/bigrams rather than semantic embeddings.
+- **Stretch specs (`SPEC-07`–`SPEC-10`) unimplemented:** `check_exam_eligibility` raises `NotImplementedError`, long chat histories are not compacted (`SPEC-08`), voice replies still read raw markdown/citations (`SPEC-09`), and `--router` escalation (`SPEC-10`) is not active.
