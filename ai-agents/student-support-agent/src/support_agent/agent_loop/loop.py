@@ -24,6 +24,7 @@ from support_agent.guardrails.approval import (
     describe_action,
     parse_decision,
 )
+from support_agent.guardrails.grounding import verify_citations
 from support_agent.llm.base import LLMClient, llm_info
 from support_agent.logs.trace import Tracer, TurnTrace
 from support_agent.memory.context import fit_history
@@ -98,6 +99,7 @@ class Agent:
         )
         ctx = self._tool_context(session, trace)
         tools_used: list[str] = []
+        allowed_citations: set[str] = set()
 
         if session.pending_action is not None:
             early = self._resolve_pending(session, user_text, ctx, trace, tools_used)
@@ -127,12 +129,21 @@ class Agent:
                 model=response.model,
             )
             if not response.tool_calls:
-                reply = response.text or ""
+                grounding = verify_citations(response.text or "", allowed_citations)
+                trace.event(
+                    "grounding",
+                    valid_citations=grounding.valid_citations,
+                    invalid_citations=grounding.invalid_citations,
+                    replaced=grounding.replaced,
+                )
+                reply = grounding.answer
                 session.history.append({"role": "assistant", "content": reply})
                 return self._finish(trace, reply, "answered", tools_used=tools_used)
 
             session.history.append(assistant_message(response))
-            paused = self._run_tool_calls(session, response.tool_calls, ctx, trace, tools_used)
+            paused = self._run_tool_calls(
+                session, response.tool_calls, ctx, trace, tools_used, allowed_citations
+            )
             if paused is not None:
                 return paused
 
@@ -148,6 +159,7 @@ class Agent:
         ctx: ToolContext,
         trace: TurnTrace,
         tools_used: list[str],
+        allowed_citations: set[str],
     ) -> AgentResult | None:
         for idx, call in enumerate(calls):
             tool = self.registry.get(call.name)
@@ -179,6 +191,11 @@ class Agent:
             result = self.executor.execute(call, ctx)
             if tool is not None:
                 tools_used.append(call.name)
+            if call.name == "search_policy" and result.ok and result.data:
+                for item in result.data.get("results", []):
+                    citation = item.get("citation")
+                    if citation:
+                        allowed_citations.add(citation)
             trace.event("tool_call", **result.to_trace())
             session.history.append(tool_message(call.id, call.name, result.content()))
         return None

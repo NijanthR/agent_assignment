@@ -22,4 +22,27 @@ class GroundingResult:
 
 
 def verify_citations(answer: str, allowed_ids: set[str]) -> GroundingResult:
-    raise NotImplementedError("SPEC-05: verify citations against retrieved chunks")
+    found = CITATION_PATTERN.findall(answer)
+    if not found:
+        return GroundingResult(answer=answer)
+
+    valid = [cid for cid in found if cid in allowed_ids]
+    invalid = [cid for cid in found if cid not in allowed_ids]
+
+    if not valid:
+        return GroundingResult(
+            answer=NOT_FOUND_REPLY,
+            valid_citations=[],
+            invalid_citations=invalid,
+            replaced=True,
+        )
+
+    cleaned = answer
+    for cid in invalid:
+        cleaned = re.sub(rf" ?\[{re.escape(cid)}\]", "", cleaned)
+    return GroundingResult(
+        answer=cleaned,
+        valid_citations=valid,
+        invalid_citations=invalid,
+        replaced=False,
+    )

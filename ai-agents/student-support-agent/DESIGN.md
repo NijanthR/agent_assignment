@@ -19,7 +19,15 @@ sentences on anything you changed from `docs/architecture.md`.
 
 - Chunk size and overlap, and why they suit these documents:
   `max_chars=500` and `overlap=80` (with sentence-boundary packing inside each section). Most sections in `data/documents/*.md` are 150–450 characters (1–4 sentences), so 500 chars usually keeps an entire rule/section intact in one chunk without pulling in unrelated sections, while an 80-char whole-sentence overlap preserves the preceding sentence's context when a longer section splits across chunks.
-- `alpha` and `min_score`, with three matching and two non-matching queries and their scores.
+- `alpha` and `min_score`, with three matching and two non-matching queries and their scores:
+  With `alpha=0.5`, `bm25_scale=4.0`, and `min_score=0.15` (and default `SUPPORT_AGENT_RETRIEVER=hybrid` in `config.py`):
+  - `alpha=0.5` gives equal weight to exact keyword matches (BM25, e.g., `"Form AC-7"`) and unigram/bigram vector similarity (`HashingEmbedder`).
+  - `min_score=0.15` sits well above off-topic noise (`<= 0.0501`) and well below relevant matches (`>= 0.3056`):
+    - `"Form AC-7"` → `0.3056` (`academic_regulations#3-condonation-of-attendance:0`) — **matched**
+    - `"hall ticket withheld fee dues"` → `0.658` (`fee_policy#5-hall-ticket-withholding:0`) — **matched**
+    - `"minimum attendance requirement"` → `0.3716` (`academic_regulations#2-attendance-requirements:0`) — **matched**
+    - `"best biryani near Coimbatore bus stand"` → `0.0241` — **filtered (< 0.15)**
+    - `"cricket world cup score"` → `0.0501` — **filtered (< 0.15)**
 
 ## 4. Per-spec plan
 
@@ -31,7 +39,7 @@ For each core spec, and each stretch spec you attempt, three to five lines:
 | SPEC-02 | `chunk_markdown` didn't flush at headings or EOF (dropping the final section and mislabelling prior text with the next heading), and sliced raw characters (`[-overlap:]`) mid-word instead of using sentence boundaries. | `src/support_agent/rag/chunker.py` | Each `#` heading flushes the previous section; `split_sentences` splits sections at sentence boundaries; whole-sentence tail overlap stays within the same section (`0` if last sentence > `overlap`); single sentences > `max_chars` split on word boundaries; every chunk guarantees at least one new sentence. |
 | SPEC-03 | `run_turn` only ran `response.tool_calls[0]`, paired tool messages with `response.tool_calls[-1].id`, and raised `RuntimeError` at `max_steps`. | `src/support_agent/agent_loop/loop.py` | Iterates all `tool_calls` in order with matching `call.id`; pauses on approval and appends `SKIPPED_AWAITING_APPROVAL` for subsequent calls; returns `UNKNOWN_TOOL` via executor; finishes with `status="step_limit"` and `STEP_LIMIT_REPLY` appended to history. |
 | SPEC-04 | `parse_decision` matched substrings (`ok` in `book`, `no` in `know`) and prioritized approve over deny; `ApprovalGate` cached tool names across actions/sessions; `pending_action` wasn't deep-copied; `unclear_replies` wasn't tracked. | `src/support_agent/guardrails/approval.py`, `src/support_agent/agent_loop/loop.py` | Word/phrase-boundary regex matching; deny wins over approve; every `requires_approval=True` call requires fresh single-use confirmation in that session; `PendingAction` deep-copied so external mutation can't tamper with execution; 3 consecutive unclear replies cancel with `NO_CONFIRMATION`. |
-| SPEC-05 | | | |
+| SPEC-05 | Implemented Okapi `BM25Index`, `HybridRetriever` with section deduplication and `min_score` filtering, `verify_citations` grounding check in `Agent.run_turn`, and switched default `SUPPORT_AGENT_RETRIEVER` to `hybrid`. | `src/support_agent/rag/bm25.py`, `src/support_agent/rag/retriever.py`, `src/support_agent/guardrails/grounding.py`, `src/support_agent/agent_loop/loop.py`, `src/support_agent/config.py` | Empty queries return `[]`; BM25 unknown terms add `0.0`; negative cosines clamped to `0`; max 1 chunk per `section_id`; answers without citations stay untouched; answers with only invented citations become `NOT_FOUND_REPLY`; `grounding` trace event logged per final answer. |
 | SPEC-06 | | | |
 | SPEC-07 | | | |
 | SPEC-08 | | | |
