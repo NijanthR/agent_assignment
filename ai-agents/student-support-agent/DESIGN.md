@@ -17,7 +17,8 @@ sentences on anything you changed from `docs/architecture.md`.
 
 ## 3. Retrieval
 
-- Chunk size and overlap, and why they suit these documents.
+- Chunk size and overlap, and why they suit these documents:
+  `max_chars=500` and `overlap=80` (with sentence-boundary packing inside each section). Most sections in `data/documents/*.md` are 150–450 characters (1–4 sentences), so 500 chars usually keeps an entire rule/section intact in one chunk without pulling in unrelated sections, while an 80-char whole-sentence overlap preserves the preceding sentence's context when a longer section splits across chunks.
 - `alpha` and `min_score`, with three matching and two non-matching queries and their scores.
 
 ## 4. Per-spec plan
@@ -27,7 +28,7 @@ For each core spec, and each stretch spec you attempt, three to five lines:
 | Spec | Cause (bugs) or approach (features) | Files changed | Edge cases handled |
 |---|---|---|---|
 | SPEC-01 | `resolve_student_id` trusted model-supplied `student_id`, and `MemoryStore.recent_tickets` queried all students' tickets without filtering by `student_id`. | `src/support_agent/guardrails/access.py`, `src/support_agent/memory/store.py` | Missing/empty/whitespace/case-insensitive own ID still works; mismatched ID logs a `guardrail` trace event (`rule="student_isolation"`) without leaking other student data and raises `AccessDenied`; `ctx.trace` guarded for `None`. |
-| SPEC-02 | | | |
+| SPEC-02 | `chunk_markdown` didn't flush at headings or EOF (dropping the final section and mislabelling prior text with the next heading), and sliced raw characters (`[-overlap:]`) mid-word instead of using sentence boundaries. | `src/support_agent/rag/chunker.py` | Each `#` heading flushes the previous section; `split_sentences` splits sections at sentence boundaries; whole-sentence tail overlap stays within the same section (`0` if last sentence > `overlap`); single sentences > `max_chars` split on word boundaries; every chunk guarantees at least one new sentence. |
 | SPEC-03 | | | |
 | SPEC-04 | | | |
 | SPEC-05 | | | |
